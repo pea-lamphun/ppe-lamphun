@@ -1934,11 +1934,11 @@ function PhotoCapture({preview,onPick,onClear,sizeKB}){
           <div style={{marginTop:11,display:"flex",gap:8,justifyContent:"center",flexWrap:"wrap"}}>
             <button className="btn neutral sm" onClick={openCam}><Ic n="cam" s={14}/> ถ่ายใหม่</button>
             <button className="btn neutral sm" onClick={()=>libRef.current.click()}>
-              <Ic n="img" s={14}/> เลือกรูปจากคลัง</button>
+              <Ic n="img" s={14}/> คลังรูป</button>
             <button className="btn bad sm" onClick={onClear}><Ic n="trash" s={13}/> ลบรูป</button>
           </div>
           {sizeKB>0 && <div className="hint" style={{marginTop:8}}>
-            ขนาดไฟล์หลังย่อ ~{sizeKB} KB · เห็นหน้าผู้เบิกและอุปกรณ์ได้ชัดเจน</div>}
+            ขนาดไฟล์หลังย่อ ~{sizeKB} KB<br/>เห็นหน้าผู้เบิกและอุปกรณ์ได้ชัดเจน</div>}
         </div>
       : <>
           {/* ปุ่มหลัก — เปิดกล้องบนหน้าเว็บ ได้กล้องทุกเครื่อง */}
