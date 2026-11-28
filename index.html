@@ -360,7 +360,7 @@ table.t tbody tr:hover{background:var(--paper)}
   animation:varin .24s var(--ease)}
 @keyframes varin{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 .camov{position:fixed;inset:0;z-index:400;background:#000;display:flex;flex-direction:column}
-.camvid{flex:1;width:100%;min-height:0;object-fit:cover;background:#000}
+.camvid{flex:1;width:100%;min-height:0;object-fit:contain;background:#000}
 .cambar{flex:none;padding:16px 22px calc(16px + env(safe-area-inset-bottom,0px));
   display:flex;align-items:center;justify-content:space-between;gap:18px;background:#0B0B0E}
 .camrnd{width:46px;height:46px;border-radius:99px;flex:none;display:grid;place-items:center;
@@ -370,8 +370,12 @@ table.t tbody tr:hover{background:var(--paper)}
   box-shadow:0 0 0 5px rgba(255,255,255,.3);transition:transform .1s}
 .shutter:active{transform:scale(.93)}
 .shutter:disabled{opacity:.4}
-.camtip{position:absolute;left:0;right:0;top:0;padding:14px 20px calc(14px + env(safe-area-inset-top,0px));
-  color:#fff;font-size:13.5px;background:linear-gradient(#000A,transparent);text-align:center}
+.camtip{flex:none;padding:calc(12px + env(safe-area-inset-top,0px)) 16px 12px;
+  color:#fff;background:#0B0B0E;text-align:center;line-height:1.45}
+.camtip-h{font-size:17px;font-weight:600}
+.camtip-h em{font-style:normal;color:#FFD54A}
+.camtip-s{font-size:13.5px;color:rgba(255,255,255,.82);margin-top:3px}
+.camtip-s2{font-size:12.5px;color:rgba(255,255,255,.6);margin-top:2px}
 .camerr{position:absolute;left:18px;right:18px;top:50%;transform:translateY(-50%);
   background:#fff;border-radius:14px;padding:20px;text-align:center}
 .loadover{position:fixed;inset:0;z-index:300;display:grid;place-items:center;padding:20px;
@@ -1841,7 +1845,7 @@ function CameraShot({onShot,onClose,onHelp,onDeviceCam,onPhotos}){
       }
       try{
         const st=await navigator.mediaDevices.getUserMedia({
-          video:{ facingMode:{ideal:facing}, width:{ideal:1920}, height:{ideal:1920} }, audio:false });
+          video:{ facingMode:{ideal:facing}, width:{ideal:1600}, height:{ideal:1200} }, audio:false });
         if(dead){ st.getTracks().forEach(t=>t.stop()); return; }
         streamRef.current=st;
         if(vid.current){ vid.current.srcObject=st; try{ await vid.current.play(); }catch(e){} }
@@ -1874,10 +1878,15 @@ function CameraShot({onShot,onClose,onHelp,onDeviceCam,onPhotos}){
     c.toBlob(b=>{ if(b) onShot(new File([b],"photo_"+Date.now()+".jpg",{type:"image/jpeg"})); },"image/jpeg",0.92);
   };
 
+  const NW=({children})=><span style={{whiteSpace:"nowrap"}}>{children}</span>;
   return (<div className="camov">
+    <div className="camtip">
+      <div className="camtip-h"><NW>ถ่ายให้เห็น</NW> <NW><em>หน้าผู้เบิก</em></NW> <NW>และ<em>อุปกรณ์ที่เบิก</em></NW></div>
+      <div className="camtip-s"><NW>ต้องอยู่ในรูปเดียวกัน</NW> <NW>เพื่อใช้เป็นหลักฐานการเบิก</NW></div>
+      <div className="camtip-s2"><NW>ถืออุปกรณ์ไว้ระดับอก</NW> <NW>แล้วกดปุ่มกลมสีขาว</NW></div>
+    </div>
     <video ref={vid} className="camvid" autoPlay playsInline muted
       style={facing==="user"?{transform:"scaleX(-1)"}:null}></video>
-    <div className="camtip">จัดให้เห็นผู้เบิกและอุปกรณ์ที่รับไป แล้วกดปุ่มขาว</div>
     {err && <div className="camerr">
       <Ic n="cam" s={26} c="var(--ink-4)"/>
       <div style={{fontWeight:600,margin:"8px 0 4px",fontSize:16}}>เปิดกล้องบนหน้าเว็บไม่ได้</div>
@@ -1946,7 +1955,9 @@ function PhotoCapture({preview,onPick,onClear,sizeKB}){
             onClick={openCam}>
             <Ic n="cam" s={30}/>
             <span style={{fontSize:16}}>ถ่ายรูป</span>
-            <span style={{fontSize:12.5,fontWeight:400,opacity:.85}}>จัดให้เห็นผู้เบิกและอุปกรณ์ แล้วกดชัตเตอร์</span>
+            <span style={{fontSize:12.5,fontWeight:400,opacity:.85}}>
+              <span style={{whiteSpace:"nowrap"}}>ให้เห็นหน้าผู้เบิกและอุปกรณ์ที่เบิก</span>{" "}
+              <span style={{whiteSpace:"nowrap"}}>ในรูปเดียวกัน</span></span>
           </button>
           <button className="btn neutral block" style={{marginTop:10}} onClick={()=>libRef.current.click()}>
             <Ic n="img" s={16}/> เลือกรูปจากคลัง</button>
