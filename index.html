@@ -1829,7 +1829,8 @@ function CameraHelp({onClose}){
 function CameraShot({onShot,onClose,onHelp,onDeviceCam,onPhotos}){
   const vid=useRef(null), streamRef=useRef(null);
   const t0=useRef(Date.now()), autoTried=useRef(false);
-  const [facing,setFacing]=useState("environment");
+  /* เริ่มที่กล้องหน้า — ผู้เบิกส่วนใหญ่ถ่ายเซลฟี่คู่กับอุปกรณ์เอง (กดปุ่มสลับกล้องได้) */
+  const [facing,setFacing]=useState("user");
   const [ready,setReady]=useState(false);
   const [err,setErr]=useState("");
   const [tick,setTick]=useState(0);
@@ -1965,7 +1966,7 @@ function PhotoCapture({preview,onPick,onClear,sizeKB}){
 
     <button className="btn neutral xs" style={{marginTop:10}} onClick={()=>setHelp(true)}>
       กล้องไม่ทำงาน? ดูวิธีแก้</button>
-    <input ref={camRef} type="file" accept="image/*" capture="environment" style={hide} onChange={grab}/>
+    <input ref={camRef} type="file" accept="image/*" capture="user" style={hide} onChange={grab}/>
     <input ref={libRef} type="file" accept="image/*" style={hide} onChange={grab}/>
     {cam && <CameraShot onClose={()=>setCam(false)}
       onShot={f=>{ setCam(false); onPick(f); }}
