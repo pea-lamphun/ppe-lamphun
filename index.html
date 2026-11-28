@@ -1684,9 +1684,10 @@ function externalUrl(){
   /* LINE รองรับพารามิเตอร์นี้ ให้เด้งออกไปเปิดในเบราว์เซอร์จริง */
   return location.origin + location.pathname + "?openExternalBrowser=1" + location.hash;
 }
-/* สแกน QR ในแอป LINE บน Android — กล้องในแอป LINE ใช้ไม่ได้ จึงส่งไปเปิดใน Chrome ให้เองเงียบๆ
+/* สแกน QR ในแอป LINE (ทั้ง Android และ iPhone) — ส่งไปเปิดใน Chrome/Safari ให้เองเงียบๆ
+   แบบเดียวกับระบบ Safety Talk กล้องในหน้าเว็บจึงใช้ได้ทุกเครื่อง
    (ไม่ขึ้นข้อความเตือน ทุกคนเห็นหน้าจอเหมือนกัน) · มีพารามิเตอร์แล้วจะไม่ส่งซ้ำ กันวนลูป */
-if(typeof location!=="undefined" && /\bLine\//i.test(UA) && IS_ANDROID
+if(typeof location!=="undefined" && /\bLine\//i.test(UA)
    && !/[?&]openExternalBrowser=1\b/.test(location.search)){
   try{ location.replace(externalUrl()); }catch(e){}
 }
@@ -1793,8 +1794,8 @@ function CameraHelp({onClose}){
     footer={<button className="btn" onClick={onClose}>เข้าใจแล้ว</button>}>
 
     <div className="msg i" style={{marginBottom:6}}><div>
-      ถ้าแก้ไม่ได้ ใช้ปุ่ม <b>“เลือกจากคลังรูป”</b> ถ่ายด้วยแอปกล้องปกติก่อน แล้วเลือกรูปเข้ามา
-      ระบบรับได้เหมือนกันทุกประการ</div></div>
+      ถ้าแก้ไม่ได้ ถ่ายด้วยแอปกล้องของมือถือก่อน แล้วกดปุ่ม <b>“เลือกรูปจากคลัง”</b>
+      เลือกรูปเข้ามา ระบบรับได้เหมือนกันทุกประการ</div></div>
 
     <H>กรณีที่ 1 · เปิดลิงก์จากแอป LINE หรือ Facebook <span style={{color:"var(--bad)"}}>(พบบ่อยที่สุด)</span></H>
     <div className="hint" style={{marginBottom:4}}>สังเกตว่ามีปุ่ม ✕ อยู่มุมบนขวา และมีแถบเครื่องมือด้านล่าง</div>
@@ -1823,6 +1824,7 @@ function CameraHelp({onClose}){
 /* ── กล้องในหน้าเว็บ — เปิดกล้องได้ตรงๆ ไม่ผ่านตัวเลือกไฟล์ของ Android ── */
 function CameraShot({onShot,onClose,onHelp,onDeviceCam,onPhotos}){
   const vid=useRef(null), streamRef=useRef(null);
+  const t0=useRef(Date.now()), autoTried=useRef(false);
   const [facing,setFacing]=useState("environment");
   const [ready,setReady]=useState(false);
   const [err,setErr]=useState("");
@@ -1835,7 +1837,7 @@ function CameraShot({onShot,onClose,onHelp,onDeviceCam,onPhotos}){
       stop(); setReady(false); setErr("");
       if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
         if(IN_APP_BROWSER){ setErr("inapp"); return; }
-        setErr("เบราว์เซอร์นี้เปิดกล้องในหน้าเว็บไม่ได้ กรุณาเปิดด้วย "+(IS_IOS?"Safari":"Chrome")); return;
+        setErr("เบราว์เซอร์นี้ไม่รองรับกล้องบนหน้าเว็บ"); return;
       }
       try{
         const st=await navigator.mediaDevices.getUserMedia({
@@ -1856,6 +1858,14 @@ function CameraShot({onShot,onClose,onHelp,onDeviceCam,onPhotos}){
     return ()=>{ dead=true; stop(); };
   },[facing,tick]);
 
+  /* กล้องในหน้าเว็บเปิดไม่ได้ → เปิดแอปกล้องของมือถือให้เองทันที (ทำได้เฉพาะช่วงไม่กี่วินาทีหลังกดปุ่ม)
+     ถ้าเครื่องไม่ยอมเปิดให้ ยังมีปุ่ม "เปิดแอปกล้องของมือถือ" ในหน้าแจ้งให้กดเอง */
+  useEffect(()=>{
+    if(err && !autoTried.current && Date.now()-t0.current<4500 && onDeviceCam){
+      autoTried.current=true; onDeviceCam();
+    }
+  },[err]);
+
   const snap=()=>{
     const v=vid.current; if(!v||!v.videoWidth) return;
     const c=document.createElement("canvas");
@@ -1870,30 +1880,24 @@ function CameraShot({onShot,onClose,onHelp,onDeviceCam,onPhotos}){
     <div className="camtip">จัดให้เห็นผู้เบิกและอุปกรณ์ที่รับไป แล้วกดปุ่มขาว</div>
     {err && <div className="camerr">
       <Ic n="cam" s={26} c="var(--ink-4)"/>
-      <div style={{fontWeight:600,margin:"8px 0 4px",fontSize:16}}>
-        {err==="inapp" ? "ต้องเปิดด้วยเบราว์เซอร์จริง" : "เปิดกล้องไม่ได้"}</div>
+      <div style={{fontWeight:600,margin:"8px 0 4px",fontSize:16}}>เปิดกล้องบนหน้าเว็บไม่ได้</div>
       <div className="hint" style={{marginBottom:14}}>
+        {err==="inapp" ? "แอปที่ใช้เปิดหน้านี้ไม่ให้ใช้กล้องบนหน้าเว็บ" : err}
+        <br/>ใช้<span style={{whiteSpace:"nowrap"}}>แอปกล้องของมือถือ</span>ถ่ายแทนได้เลย</div>
+
+      <button className="btn block" onClick={()=>{ onClose(); onDeviceCam&&onDeviceCam(); }}>
+        <Ic n="cam" s={15}/> เปิดแอปกล้องของมือถือ</button>
+      <div style={{display:"flex",flexWrap:"wrap",gap:8,marginTop:8}}>
         {err==="inapp"
-          ? "ตอนนี้เปิดอยู่ในแอป LINE หรือ Facebook ซึ่งไม่อนุญาตให้ใช้กล้องในหน้าเว็บ"
-          : err}</div>
-
-      {err==="inapp" && <>
-        <button className="btn block" onClick={()=>{ location.href=externalUrl(); }}>
-          <Ic n="link" s={15}/> เปิดด้วย Chrome</button>
-        <button className="btn neutral block" style={{marginTop:8}}
-          onClick={()=>{ navigator.clipboard.writeText(location.href); alert("คัดลอกลิงก์แล้ว — เปิด Chrome แล้ววางลิงก์"); }}>
-          คัดลอกลิงก์ไปเปิดเอง</button>
-      </>}
-      {err!=="inapp" && <button className="btn block" onClick={()=>{ setErr(""); setTick(t=>t+1); }}>
-        <Ic n="flip" s={15}/> ลองอีกครั้ง</button>}
-
-      <div className="hr" style={{margin:"14px 0 12px"}}></div>
-      <div className="hint" style={{marginBottom:9}}>หรือแนบรูปด้วยวิธีอื่น</div>
-      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
-        <button className="btn neutral sm" onClick={()=>{ onClose(); onDeviceCam&&onDeviceCam(); }}>
-          <Ic n="cam" s={14}/> แอปกล้อง</button>
-        <button className="btn neutral sm" onClick={()=>{ onClose(); onPhotos&&onPhotos(); }}>
-          <Ic n="img" s={14}/> คลังรูป</button>
+          ? <button className="btn neutral sm" style={{flex:"1 1 140px",whiteSpace:"nowrap"}}
+              onClick={()=>{ location.href=externalUrl(); }}>
+              <Ic n="link" s={14}/> เปิดด้วย {IS_IOS?"Safari":"Chrome"}</button>
+          : <button className="btn neutral sm" style={{flex:"1 1 140px",whiteSpace:"nowrap"}}
+              onClick={()=>{ setErr(""); setTick(t=>t+1); }}>
+              <Ic n="flip" s={14}/> ลองอีกครั้ง</button>}
+        <button className="btn neutral sm" style={{flex:"1 1 140px",whiteSpace:"nowrap"}}
+          onClick={()=>{ onClose(); onPhotos&&onPhotos(); }}>
+          <Ic n="img" s={14}/> เลือกรูปจากคลัง</button>
       </div>
       <button className="btn neutral sm block" style={{marginTop:8}}
         onClick={()=>{ onClose(); onHelp&&onHelp(); }}>ดูวิธีแก้แบบละเอียด</button>
@@ -1912,7 +1916,13 @@ function PhotoCapture({preview,onPick,onClear,sizeKB}){
   const camRef=useRef(null), libRef=useRef(null);
   const [cam,setCam]=useState(false);
   const [help,setHelp]=useState(false);
-  const grab=(e)=>{ const f=e.target.files&&e.target.files[0]; if(f) onPick(f); e.target.value=""; };
+  const grab=(e)=>{ const f=e.target.files&&e.target.files[0]; if(f){ setCam(false); onPick(f); } e.target.value=""; };
+  /* ถ่ายรูป = เปิดกล้องบนหน้าเว็บ (แบบระบบ Safety Talk) ไม่ผ่านหน้าต่างเลือกไฟล์
+     ซึ่ง Chrome บน Android 14–15 ตัดปุ่มกล้องออกแล้ว · เบราว์เซอร์ที่ไม่มีกล้องบนหน้าเว็บ → แอปกล้องของเครื่อง */
+  const openCam=()=>{
+    if(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) setCam(true);
+    else if(camRef.current) camRef.current.click();
+  };
   /* ซ่อนแบบ opacity แทน display:none — Android บางรุ่นไม่เปิดกล้องให้ถ้า input ถูก display:none */
   const hide={ position:"absolute", width:1, height:1, opacity:0, pointerEvents:"none" };
 
@@ -1922,37 +1932,24 @@ function PhotoCapture({preview,onPick,onClear,sizeKB}){
           <img src={preview} alt="หลักฐานการเบิก" style={{maxWidth:"100%",maxHeight:300,
             borderRadius:8,border:"1px solid var(--line)",display:"block",margin:"0 auto"}}/>
           <div style={{marginTop:11,display:"flex",gap:8,justifyContent:"center",flexWrap:"wrap"}}>
-            <button className="btn neutral sm" onClick={()=>libRef.current.click()}><Ic n="cam" s={14}/> เปลี่ยนรูป</button>
-            <button className="btn neutral sm" onClick={()=>setCam(true)}>
-              <Ic n="flip" s={14}/> เปิดกล้อง</button>
+            <button className="btn neutral sm" onClick={openCam}><Ic n="cam" s={14}/> ถ่ายใหม่</button>
+            <button className="btn neutral sm" onClick={()=>libRef.current.click()}>
+              <Ic n="img" s={14}/> เลือกรูปจากคลัง</button>
             <button className="btn bad sm" onClick={onClear}><Ic n="trash" s={13}/> ลบรูป</button>
           </div>
           {sizeKB>0 && <div className="hint" style={{marginTop:8}}>
             ขนาดไฟล์หลังย่อ ~{sizeKB} KB · เห็นหน้าผู้เบิกและอุปกรณ์ได้ชัดเจน</div>}
         </div>
       : <>
-          {/* ปุ่มหลัก — ใช้ตัวเลือกของเครื่อง เด้งเมนูให้เลือกทั้งกล้องและคลังรูป ใช้ได้ทุกเบราว์เซอร์ */}
+          {/* ปุ่มหลัก — เปิดกล้องบนหน้าเว็บ ได้กล้องทุกเครื่อง */}
           <button className="btn block" style={{flexDirection:"column",gap:9,padding:"26px 14px",height:"auto"}}
-            onClick={()=>libRef.current.click()}>
+            onClick={openCam}>
             <Ic n="cam" s={30}/>
-            <span style={{fontSize:16}}>ถ่ายรูป หรือเลือกรูปที่มีอยู่</span>
-            <span style={{fontSize:12.5,fontWeight:400,opacity:.85}}>กดแล้วเลือกได้ว่าจะเปิดกล้อง หรือเลือกจากคลังรูป</span>
+            <span style={{fontSize:16}}>ถ่ายรูป</span>
+            <span style={{fontSize:12.5,fontWeight:400,opacity:.85}}>จัดให้เห็นผู้เบิกและอุปกรณ์ แล้วกดชัตเตอร์</span>
           </button>
-          <>
-            <button className="btn neutral block" style={{marginTop:10,flexDirection:"column",gap:5,
-              padding:"13px 14px",height:"auto",
-              borderColor:IS_ANDROID?"#BFE3CC":"var(--line)",
-              background:IS_ANDROID?"var(--ok-soft)":"#fff"}} onClick={()=>setCam(true)}>
-              <span style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",
-                justifyContent:"center",fontWeight:600,
-                color:IS_ANDROID?"var(--ok)":"var(--ink-2)"}}>
-                <Ic n="cam" s={16}/> เปิดกล้องในหน้าเว็บ · ถ่ายเร็วกว่า
-                <span className="chip g" style={{fontSize:11,fontWeight:700}}>
-                  <Ic n="check" s={10}/> แนะนำสำหรับ Android</span></span>
-              <span style={{fontSize:11.5,fontWeight:400,color:"var(--ink-3)",lineHeight:1.5}}>
-                กดชัตเตอร์ได้เลย ไม่ต้องออกจากหน้านี้ · ข้อมูลที่กรอกไว้ไม่หาย</span>
-            </button>
-          </>
+          <button className="btn neutral block" style={{marginTop:10}} onClick={()=>libRef.current.click()}>
+            <Ic n="img" s={16}/> เลือกรูปจากคลัง</button>
         </>}
 
     <button className="btn neutral xs" style={{marginTop:10}} onClick={()=>setHelp(true)}>
