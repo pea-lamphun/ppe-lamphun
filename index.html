@@ -7,16 +7,17 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@300;400;500;600;700&family=Roboto:wght@400;500;700&family=Roboto+Mono:wght@400;500&display=swap" rel="stylesheet">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js" crossorigin></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js" crossorigin></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.26.4/babel.min.js" crossorigin></script>
+<script src="lib/react.production.min.js" integrity="sha384-tMH8h3BGESGckSAVGZ82T9n90ztNXxvdwvdM6UoR56cYcf+0iGXBliJ29D+wZ/x8"></script>
+<script src="lib/react-dom.production.min.js" integrity="sha384-bm7MnzvK++ykSwVJ2tynSE5TRdN+xL418osEVF2DE/L/gfWHj91J2Sphe582B1Bh"></script>
+<script src="lib/babel.min.js" integrity="sha384-x/ilTFv/u/eu6YSmkFDZl5V5Mm/pkxxcVv2cVJOrr1J0rvILhMvRBCy6yA75wYBj"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-check-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="lib/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw"></script>
+<script src="lib/jspdf.umd.min.js" integrity="sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk"></script>
+<script src="lib/html2canvas.min.js" integrity="sha384-ZZ1pncU3bQe8y31yfZdMFdSpttDoPmOZg2wguVK9almUodir1PghgT0eY7Mrty8H"></script>
+<script src="lib/qrcode.min.js" integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU"></script>
 <style>
 /* ═══ Design tokens — โทนขาวสะอาดแบบ Google Workspace ═══ */
 :root{
@@ -361,6 +362,7 @@ table.t tbody tr:hover{background:var(--paper)}
 @keyframes varin{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 .camov{position:fixed;inset:0;z-index:400;background:#000;display:flex;flex-direction:column}
 .camvid{flex:1;width:100%;min-height:0;object-fit:contain;background:#000}
+.grecaptcha-badge{visibility:hidden}
 .cambar{flex:none;padding:16px 22px calc(16px + env(safe-area-inset-bottom,0px));
   display:flex;align-items:center;justify-content:space-between;gap:18px;background:#0B0B0E}
 .camrnd{width:46px;height:46px;border-radius:99px;flex:none;display:grid;place-items:center;
@@ -591,7 +593,8 @@ const SITE = {
   },
   "uploadUrl": "https://script.google.com/macros/s/AKfycbzs8wczvc02N-wMAmRwKZTjJe8iyOev6mMoIKH07YENTfgca0i5_0teboi1rFqOGS3GEA/exec",
   "uploadToken": "ppe-lamphun-7Kq2Xm9Vt4Rb8Zn6Wd3",
-  "notifyUrl": "https://script.google.com/macros/s/AKfycbwcEr6Y9_H5dD7dMkWpifOQ6YfRnWn4fYSLqsweGjBoRgjMs6uPN8-dLpzTkbWoT0AotQ/exec"
+  "notifyUrl": "https://script.google.com/macros/s/AKfycbwcEr6Y9_H5dD7dMkWpifOQ6YfRnWn4fYSLqsweGjBoRgjMs6uPN8-dLpzTkbWoT0AotQ/exec",
+  "appCheckKey": ""
 };
 /*@@SITE-END*/
 const firebaseConfig = SITE.firebase;
@@ -617,6 +620,13 @@ if(!(firebaseConfig && firebaseConfig.apiKey && firebaseConfig.appId)){
   throw new Error("SITE.firebase ยังไม่ได้ตั้งค่า");
 }
 firebase.initializeApp(firebaseConfig);
+/* Firebase App Check (reCAPTCHA v3) — ฐานข้อมูลรับเฉพาะคำขอที่มาจากหน้าเว็บนี้จริง
+   สคริปต์ที่ยิงตรงเข้าฐานข้อมูล (ดึงรายชื่อ/ใบเบิก สร้างใบเบิกปลอม ลดยอดคลัง) จะถูกปฏิเสธเมื่อเปิดบังคับใช้ใน Firebase
+   ผู้ใช้ไม่ต้องทำอะไรเพิ่ม · ยังไม่ใส่ SITE.appCheckKey = ทำงานแบบเดิมทุกอย่าง */
+if(SITE.appCheckKey && firebase.appCheck){
+  try{ firebase.appCheck().activate(new firebase.appCheck.ReCaptchaV3Provider(SITE.appCheckKey), true); }
+  catch(e){ console.warn("App Check", e); }
+}
 const auth = firebase.auth();
 /* จำการเข้าสู่ระบบไว้ในเครื่องนี้ จนกว่าจะกดออกจากระบบเอง */
 auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(()=>{});
@@ -1524,6 +1534,33 @@ function ComboBox({value,onChange,options,placeholder,addLabel}){
     {options.map(o=><option key={o} value={o}>{o}</option>)}
     <option value="__new">{addLabel||"พิมพ์เพิ่มเอง…"}</option>
   </select>);
+}
+
+/* ── อ่านไฟล์ Excel ใน Web Worker แยกจากหน้าเว็บ ──
+   SheetJS 0.18.5 มีช่องโหว่กับไฟล์ที่ถูกดัดแปลง (CVE-2023-30533 prototype pollution · CVE-2024-22363 ReDoS)
+   อ่านใน worker แทน: ถ้าเจอไฟล์อันตราย ผลกระทบอยู่แค่ใน worker ที่ถูกปิดทิ้ง และตัดจบเมื่อเกิน 20 วินาที
+   ได้ผลลัพธ์เหมือนเดิมทุกอย่าง (แถวข้อมูลแบบ header:1) */
+function readSheetRows(buf){
+  const direct=()=>{ const wb=XLSX.read(new Uint8Array(buf),{type:"array"});
+    return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,blankrows:false}); };
+  let w=null, url=null;
+  try{
+    const lib=new URL("lib/xlsx.full.min.js", location.href).href;
+    const code="importScripts("+JSON.stringify(lib)+");"+
+      "onmessage=function(e){try{var wb=XLSX.read(new Uint8Array(e.data),{type:'array'});"+
+      "postMessage({ok:1,rows:XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,blankrows:false})});}"+
+      "catch(err){postMessage({ok:0,msg:String((err&&err.message)||err)});}};";
+    url=URL.createObjectURL(new Blob([code],{type:"text/javascript"}));
+    w=new Worker(url);
+  }catch(e){ if(url) URL.revokeObjectURL(url); return Promise.resolve().then(direct); }   /* ไม่รองรับ worker → อ่านแบบเดิม */
+  return new Promise((res,rej)=>{
+    const done=()=>{ clearTimeout(t); try{ w.terminate(); }catch(e){} URL.revokeObjectURL(url); };
+    const t=setTimeout(()=>{ done(); rej(new Error("อ่านไฟล์นานผิดปกติ — ตรวจสอบไฟล์ Excel อีกครั้ง")); },20000);
+    w.onmessage=(e)=>{ done(); (e.data&&e.data.ok) ? res(e.data.rows) : rej(new Error((e.data&&e.data.msg)||"อ่านไฟล์ไม่สำเร็จ")); };
+    w.onerror=(e)=>{ if(e&&e.preventDefault) e.preventDefault(); done();      /* โหลด worker ไม่ได้ → อ่านแบบเดิม */
+      try{ res(direct()); }catch(err){ rej(err); } };
+    w.postMessage(buf);
+  });
 }
 
 /* ── QR ── */
@@ -2444,10 +2481,9 @@ function Page4Roster({office,people,initOnly}){
   const doImport=(e)=>{
     const f=e.target.files[0]; if(!f) return;
     const rd=new FileReader();
-    rd.onload=(ev)=>{
+    rd.onload=async (ev)=>{
       try{
-        const wb=XLSX.read(new Uint8Array(ev.target.result),{type:"array"});
-        const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,blankrows:false});
+        const rows=await readSheetRows(ev.target.result);
         if(rows.length<2){ setErr("ไม่พบข้อมูลในไฟล์"); return; }
         const hd=rows[0].map(h=>String(h||"").toLowerCase().trim());
         const col=(...k)=>{ for(const key of k){ const i=hd.findIndex(h=>h.indexOf(key)>=0); if(i>=0) return i; } return -1; };
@@ -5075,7 +5111,15 @@ function MasterHome({user,accounts,onLogout}){
   </Shell>);
 }
 
-ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+function RcNote(){
+  return (<div className="noprint" style={{textAlign:"center",fontSize:11,color:"var(--ink-4)",padding:"18px 16px 26px",lineHeight:1.6}}>
+    <span style={{whiteSpace:"nowrap"}}>หน้านี้ใช้ reCAPTCHA ของ Google</span>{" "}
+    <span style={{whiteSpace:"nowrap"}}>ป้องกันการใช้งานจากบอท</span>{" · "}
+    <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">นโยบายความเป็นส่วนตัว</a>{" · "}
+    <a href="https://policies.google.com/terms" target="_blank" rel="noopener noreferrer">ข้อกำหนด</a>
+  </div>);
+}
+ReactDOM.createRoot(document.getElementById("root")).render(<>{<App/>}{SITE.appCheckKey ? <RcNote/> : null}</>);
 
 </script>
 </body>
