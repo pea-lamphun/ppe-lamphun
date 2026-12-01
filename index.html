@@ -594,7 +594,7 @@ const SITE = {
   "uploadUrl": "https://script.google.com/macros/s/AKfycbzs8wczvc02N-wMAmRwKZTjJe8iyOev6mMoIKH07YENTfgca0i5_0teboi1rFqOGS3GEA/exec",
   "uploadToken": "ppe-lamphun-7Kq2Xm9Vt4Rb8Zn6Wd3",
   "notifyUrl": "https://script.google.com/macros/s/AKfycbwcEr6Y9_H5dD7dMkWpifOQ6YfRnWn4fYSLqsweGjBoRgjMs6uPN8-dLpzTkbWoT0AotQ/exec",
-  "appCheckKey": ""
+  "appCheckKey": "6Lf1YDsuAAAAABBHRkUsZ0zaLGDyoUIYD6AWGFNE"
 };
 /*@@SITE-END*/
 const firebaseConfig = SITE.firebase;
@@ -620,11 +620,11 @@ if(!(firebaseConfig && firebaseConfig.apiKey && firebaseConfig.appId)){
   throw new Error("SITE.firebase ยังไม่ได้ตั้งค่า");
 }
 firebase.initializeApp(firebaseConfig);
-/* Firebase App Check (reCAPTCHA v3) — ฐานข้อมูลรับเฉพาะคำขอที่มาจากหน้าเว็บนี้จริง
+/* Firebase App Check (reCAPTCHA · Fraud Defense) — ฐานข้อมูลรับเฉพาะคำขอที่มาจากหน้าเว็บนี้จริง
    สคริปต์ที่ยิงตรงเข้าฐานข้อมูล (ดึงรายชื่อ/ใบเบิก สร้างใบเบิกปลอม ลดยอดคลัง) จะถูกปฏิเสธเมื่อเปิดบังคับใช้ใน Firebase
    ผู้ใช้ไม่ต้องทำอะไรเพิ่ม · ยังไม่ใส่ SITE.appCheckKey = ทำงานแบบเดิมทุกอย่าง */
 if(SITE.appCheckKey && firebase.appCheck){
-  try{ firebase.appCheck().activate(new firebase.appCheck.ReCaptchaV3Provider(SITE.appCheckKey), true); }
+  try{ firebase.appCheck().activate(new firebase.appCheck.ReCaptchaEnterpriseProvider(SITE.appCheckKey), true); }
   catch(e){ console.warn("App Check", e); }
 }
 const auth = firebase.auth();
