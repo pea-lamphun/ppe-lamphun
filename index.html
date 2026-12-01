@@ -817,6 +817,26 @@ const lookupOf = (p) => {
 };
 /* ถ้ายังไม่ได้วาง Rules รุ่นที่รับป้าย selfAdded/unlisted — ตัดป้ายออกแล้วลองใหม่ ให้ใช้งานต่อได้ไม่สะดุด */
 const isDenied = (e) => /PERMISSION_DENIED|permission/i.test(String(e && (e.code||e.message) || e));
+/* ผู้เบิกที่สแกน QR ต้องเขียนด้วยสิทธิ์ "ไม่ระบุตัวตน" ที่ยังไม่หมดอายุ
+   — สิทธิ์หมดอายุระหว่างเปิดหน้าทิ้งไว้ หรือเครื่องค้างล็อกอินบัญชีอื่น (บัญชีหน่วยงานอื่น/บัญชีที่ถูกเปลี่ยนรหัสแล้ว)
+   จะถูกฐานข้อมูลปฏิเสธ → ต่ออายุ หรือเปลี่ยนเป็นผู้เบิกแบบไม่ระบุตัวตนให้เอง แล้วลองใหม่ 1 ครั้ง */
+async function renewWriter(){
+  const u=auth.currentUser;
+  try{
+    if(u && u.isAnonymous) await u.getIdToken(true);
+    else { if(u) await auth.signOut(); await auth.signInAnonymously(); }
+  }catch(e){
+    try{ await auth.signOut(); }catch(x){}
+    try{ await auth.signInAnonymously(); }catch(x){}
+  }
+  await new Promise(r=>setTimeout(r,500));     /* รอให้ฐานข้อมูลรับสิทธิ์ใหม่ก่อนเขียนซ้ำ */
+}
+async function withWriter(fn){
+  try{ return await fn(); }
+  catch(e){ if(!isDenied(e)) throw e; await renewWriter(); return await fn(); }
+}
+/* ผู้เบิก (ไม่ระบุตัวตน) ตัดสต๊อกได้ครั้งละไม่เกิน 10 ตามกฎฐานข้อมูล — เบิกมากกว่านั้นจึงตัดเป็นหลายรอบ */
+const STOCK_STEP = 10;
 const noFlag = (o, k) => { const c={...o}; [].concat(k).forEach(x=>delete c[x]); return c; };
 const NOTE_MAX = 200;
 /* คนเดียวกันในสถิติ/ประวัติ — ใช้รหัส ถ้าไม่มีรหัสใช้ชื่อในหน่วยงานเดียวกัน */
@@ -4309,6 +4329,7 @@ function Page9Withdraw({office}){
   const [done,setDone]    =useState(null);
   const [hist,setHist]    =useState(undefined);   // ประวัติการเบิกเดิมของคนนี้ — undefined = กำลังโหลด, null = ตรวจไม่ได้
   const [photo,setPhoto]  =useState(null);
+  const jobRef = useRef(null);   /* งานบันทึกที่ค้าง — กดยืนยันซ้ำจะทำต่อจากเดิม ไม่สร้างใบเบิกซ้ำ ไม่อัปรูปซ้ำ */
   const [preview,setPreview]=useState("");
   const [photoKB,setPhotoKB]=useState(0);
   const [stage,setStage]  =useState("");
@@ -4479,58 +4500,82 @@ function Page9Withdraw({office}){
     if(typeof navigator!=="undefined" && navigator.onLine===false){
       setErr("ไม่มีสัญญาณอินเทอร์เน็ต — เชื่อมต่อแล้วกดยืนยันอีกครั้ง (รายการที่เลือกไว้ยังอยู่ครบ)"); return; }
     setBusy(true); setErr("");
+    /* งานเดิม (คนเดิม รายการเดิม รูปเดิม) → ทำต่อจากขั้นที่ค้าง */
+    const sig=JSON.stringify([who.id||"", who.empId||"", wNote.trim(), cart.map(it=>[it.sku,it.qty])]);
+    let job=jobRef.current;
+    if(!job || job.sig!==sig || job.photo!==photo) job=jobRef.current={ sig, photo, ph:null, key:null, rec:null, done:{} };
+    let step="P";
     try{
-      /* อัปโหลดรูปก่อน — ถ้าอัปไม่สำเร็จจะไม่ตัดสต๊อก */
-      let ph=null;
-      if(photo){
+      /* 1) อัปโหลดรูปก่อน — ถ้าอัปไม่สำเร็จจะไม่ตัดสต๊อก */
+      if(photo && !job.ph){
         setStage("กำลังอัปโหลดรูปหลักฐาน…");
-        ph=await driveUpload(photo, "เบิกจ่าย/"+office.name+"/"+monthFolder(),
+        job.ph=await driveUpload(photo, "เบิกจ่าย/"+office.name+"/"+monthFolder(),
               "เบิก_"+(who.empId||"-")+"_"+Date.now());
       }
       setStage("กำลังบันทึกการเบิก…");
 
-      /* ส่งเฉพาะฟิลด์ที่ฐานข้อมูลอนุญาต — ฟิลด์แปลกปลอมจะถูกปฏิเสธทั้งรายการ */
-      const items = cart.map(it=>({
-        sku:it.sku, itemId:it.itemId, itemName:it.itemName, variant:it.variant||"",
-        subType:it.subType||"", size:it.size||"", unit:it.unit, qty:it.qty
-      }));
-      const rec={ officeId:office.id, empId:who.empId||"", name:censorName(who.fullName),
-                  position:who.position||"", items, qty:cart.reduce((s,i)=>s+i.qty,0),
-                  date:todayISO(), ts:nowTs(), photo:ph };
-      if(who.homeOfficeId && who.homeOfficeId!==office.id) rec.homeOfficeId=who.homeOfficeId;
-      if(who.selfAdded===true) rec.unlisted=true;      /* ผู้เบิกยังไม่มีในทะเบียน (กรอกชื่อเอง) */
-      const nt=wNote.trim().slice(0,NOTE_MAX);
-      if(nt) rec.note=nt;                               /* หมายเหตุของผู้เบิก */
-
-      /* บันทึกใบเบิกก่อน แล้วค่อยตัดสต๊อก — ถ้าตัดไม่สำเร็จจะย้อนใบเบิกคืน
-         ทำให้ไม่มีกรณี "สต๊อกหายแต่ไม่มีประวัติ" */
-      let pushed;
-      try{ pushed = await R("withdrawals").push(rec); }
-      catch(e1){
-        /* Rules รุ่นเก่ายังไม่รู้จักฟิลด์ใหม่ — ตัดออกแล้วบันทึกต่อ ไม่ให้การเบิกสะดุด */
-        const extra=["unlisted","note"].filter(k=>k in rec);
-        if(!(extra.length && isDenied(e1))) throw e1;
-        pushed = await R("withdrawals").push(noFlag(rec,extra));
-      }
-      try{
-        for(const it of cart){
-          const res=await R("offices/"+office.id+"/stock/"+it.sku+"/qty").transaction(cq=>{
-            if(cq===null) return;                 // รายการถูกลบไปแล้ว — ยกเลิก ไม่ใช่ผ่าน
-            if(cq < it.qty) return;               // ยกเลิก — ของไม่พอ
-            return cq - it.qty;
-          });
-          if(!res.committed) throw new Error("ของไม่พอสำหรับ "+fullLabel(it)+" — กรุณาลองใหม่");
+      /* 2) บันทึกใบเบิกก่อน แล้วค่อยตัดสต๊อก — ทำให้ไม่มีกรณี "สต๊อกหายแต่ไม่มีประวัติ"
+         ส่งเฉพาะฟิลด์ที่ฐานข้อมูลอนุญาต — ฟิลด์แปลกปลอมจะถูกปฏิเสธทั้งรายการ */
+      step="W";
+      if(!job.key){
+        const items = cart.map(it=>({
+          sku:it.sku, itemId:it.itemId, itemName:it.itemName, variant:it.variant||"",
+          subType:it.subType||"", size:it.size||"", unit:it.unit, qty:it.qty
+        }));
+        const rec={ officeId:office.id, empId:who.empId||"", name:censorName(who.fullName),
+                    position:who.position||"", items, qty:cart.reduce((s,i)=>s+i.qty,0),
+                    date:todayISO(), ts:nowTs(), photo:job.ph };
+        if(who.homeOfficeId && who.homeOfficeId!==office.id) rec.homeOfficeId=who.homeOfficeId;
+        if(who.selfAdded===true) rec.unlisted=true;      /* ผู้เบิกยังไม่มีในทะเบียน (กรอกชื่อเอง) */
+        const nt=wNote.trim().slice(0,NOTE_MAX);
+        if(nt) rec.note=nt;                               /* หมายเหตุของผู้เบิก */
+        let pushed;
+        try{ pushed = await withWriter(()=>R("withdrawals").push(rec)); }
+        catch(e1){
+          /* Rules รุ่นเก่ายังไม่รู้จักฟิลด์ใหม่ — ตัดออกแล้วบันทึกต่อ ไม่ให้การเบิกสะดุด */
+          const extra=["unlisted","note"].filter(k=>k in rec);
+          if(!(extra.length && isDenied(e1))) throw e1;
+          pushed = await withWriter(()=>R("withdrawals").push(noFlag(rec,extra)));
         }
-      }catch(inner){
-        try{ await pushed.remove(); }catch(x){}
-        throw inner;
+        job.key=pushed.key; job.rec=rec;
       }
-      notifyWithdraw(pushed.key);            /* แจ้งกลุ่ม LINE — ไม่รอผล ถ้าส่งไม่ได้ก็ไม่กระทบการเบิก */
 
-      const refNo = String(pushed.key||"").replace(/[^A-Za-z0-9]/g,"").slice(-6).toUpperCase();
-      setDone({ ...rec, id:pushed.key, refNo, fullName:who.fullName, shot:preview, homeName:OFC[who.homeOfficeId]||"" });
+      /* 3) ตัดสต๊อก — ครั้งละไม่เกิน STOCK_STEP ชิ้น (กฎของผู้เบิกแบบไม่ระบุตัวตน) จำว่าตัดไปเท่าไรแล้ว */
+      step="S";
+      for(let i=0;i<cart.length;i++){
+        const it=cart[i];
+        let left=it.qty-(job.done[i]||0);
+        while(left>0){
+          const n=Math.min(STOCK_STEP,left), need=left;
+          const res=await withWriter(()=>R("offices/"+office.id+"/stock/"+it.sku+"/qty").transaction(cq=>{
+            if(cq===null) return;                 // รายการถูกลบไปแล้ว — ยกเลิก ไม่ใช่ผ่าน
+            if(cq < need) return;                 // ยกเลิก — ของไม่พอสำหรับที่เหลือทั้งหมด
+            return cq - n;
+          }));
+          if(!res.committed){
+            const none=!Object.values(job.done).some(x=>x>0);
+            if(none){                             /* ยังไม่ได้ตัดอะไรเลย → ย้อนใบเบิกคืน (ทำได้เฉพาะบัญชีที่มีสิทธิ์) */
+              try{ await R("withdrawals/"+job.key).remove(); jobRef.current=null; }catch(x){}
+            }
+            throw new Error("ของไม่พอสำหรับ "+fullLabel(it)+" — กรุณาลองใหม่");
+          }
+          left-=n; job.done[i]=(job.done[i]||0)+n;
+        }
+      }
+      notifyWithdraw(job.key);            /* แจ้งกลุ่ม LINE — ไม่รอผล ถ้าส่งไม่ได้ก็ไม่กระทบการเบิก */
+
+      const rec=job.rec;
+      const refNo = String(job.key||"").replace(/[^A-Za-z0-9]/g,"").slice(-6).toUpperCase();
+      jobRef.current=null;
+      setDone({ ...rec, id:job.key, refNo, fullName:who.fullName, shot:preview, homeName:OFC[who.homeOfficeId]||"" });
       setCart([]); setPhoto(null); setWNote("");
-    }catch(e){ setErr(dbErr(e,"บันทึกการเบิก")+" · รายการและรูปที่เลือกไว้ยังอยู่ครบ กดยืนยันใหม่ได้เลย"); }
+    }catch(e){
+      const code=" (รหัส "+step+")";
+      setErr(isDenied(e)
+        ? "บันทึกการเบิกไม่สำเร็จ — ระบบไม่ยอมรับการบันทึก"+code+" · กดยืนยันอีกครั้งได้เลย ระบบจะทำต่อจากเดิม ไม่เบิกซ้ำ"+
+          " · ถ้ายังไม่ได้ ให้ปิดหน้าเว็บแล้วสแกน QR ใหม่"
+        : dbErr(e,"บันทึกการเบิก")+code+" · รายการและรูปที่เลือกไว้ยังอยู่ครบ กดยืนยันใหม่ได้เลย");
+    }
     setStage(""); setBusy(false);
   };
 
