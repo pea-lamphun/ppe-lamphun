@@ -1175,8 +1175,8 @@ async function exportStockInReceipt(office, b){
       '.rc-sum{display:flex;justify-content:flex-end;gap:22px;padding:9px 10px;border:1px solid #E2DAE8;border-top:0;background:#FBF9FC;font-weight:600}'+
       '.rc-ed{font-size:12px;color:#8A5A00;margin-top:8px}'+
       '.rc-cert{margin-top:26px;font-size:14px}'+
-      '.rc-sgs{display:flex;justify-content:space-between;gap:24px;margin-top:34px}'+
-      '.rc-sg{flex:1;text-align:center;line-height:2.1;font-size:13.5px}.rc-role{font-weight:600;color:#43165A}'+
+      '.rc-sgs{display:flex;justify-content:flex-end;margin-top:34px}'+
+      '.rc-sg{flex:0 0 50%;text-align:center;line-height:2.1;font-size:13.5px}.rc-role{font-weight:600;color:#43165A}'+
       '.rc-foot{margin-top:28px;padding-top:9px;border-top:1px solid #E7E2EC;font-size:11.5px;color:#857C8E}'+
     '</style>'+
     '<div class="rc">'+
@@ -1207,7 +1207,7 @@ async function exportStockInReceipt(office, b){
       '<div class="pdf-keep">'+
         '<div class="rc-cert">'+nw("ขอรับรองว่าได้รับอุปกรณ์ตามรายการข้างต้นครบถ้วน")+' '+
           nw("และได้บันทึกเข้าคลังในระบบเรียบร้อยแล้ว")+'</div>'+
-        '<div class="rc-sgs">'+signBox("ผู้บันทึกข้อมูล (แอดมินหน่วยงาน)")+signBox("จป. ผู้ตรวจสอบและรับรอง")+'</div>'+
+        '<div class="rc-sgs">'+signBox("ผู้ตรวจสอบและรับรอง")+'</div>'+
       '</div>'+
       '<div class="rc-foot pdf-keep">พิมพ์จากระบบเมื่อ '+escH(thDateTime(Date.now()))+' น.<br>'+
         'ตรวจสอบได้ที่ '+escH(String(SITE.appUrl||"").replace(/^https?:\/\//,"").replace(/\/$/,""))+
@@ -3266,7 +3266,7 @@ function Page6StockIn({office,catalog,freq,user,stockIn,subs,subHide,isMaster}){
       <div style={{flex:"1 1 260px",minWidth:0}}>
         <b>เพิ่มเข้าคลังแล้ว {done.rows.length} รายการ{done.files.length?" · แนบเอกสาร "+done.files.length+" ไฟล์":""}</b>
         <div style={{fontWeight:400,marginTop:3,color:"var(--ink-2)"}}>
-          <Phr p={["พิมพ์หลักฐานการรับเข้า ","ให้ จป. ลงนามรับรอง ","แล้วแนบกับเอกสารเบิกจ่ายเงิน · ",
+          <Phr p={["พิมพ์หลักฐานการรับเข้า ","ให้ผู้ตรวจสอบลงนามรับรอง ","แล้วแนบกับเอกสารเบิกจ่ายเงิน · ",
                    "พิมพ์ซ้ำได้ภายหลัง ","ที่ประวัติการเติมของด้านล่าง"]}/></div>
       </div>
       <ReceiptBtn office={office} batch={done} cls="btn ok sm" label="พิมพ์หลักฐานการรับเข้า"/>
