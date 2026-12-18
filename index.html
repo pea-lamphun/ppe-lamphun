@@ -1129,8 +1129,117 @@ async function exportPDF(node, filename, orientation){
   pdf.save(filename);
 }
 
+/* ── หลักฐานการรับของเข้าคลัง: PDF A4 ให้ จป. ลงนามรับรอง แล้วแนบกับเอกสารเบิกจ่ายเงิน ──
+   ใช้ข้อมูลชุดรับเข้า (batch) เดียวกับประวัติการเติมของ · ข้อความทั้งหมดผ่าน escH ก่อนใส่ลงหน้า */
+const escH = (s) => String(s==null?"":s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+function receiptRef(b){
+  if(b.key && b.key.charAt(0)!=="_") return b.key.toUpperCase();
+  return "R-"+String(((b.rows||[])[0]||{}).id||"").replace(/[^A-Za-z0-9]/g,"").slice(-8).toUpperCase();
+}
+function receiptBy(by, office){
+  if(!by) return "-";
+  return /\.local$/i.test(by) ? "บัญชีแอดมิน "+office.name : by;
+}
+async function exportStockInReceipt(office, b){
+  const rows = (b.rows||[]).slice();
+  const ref = receiptRef(b);
+  const dates = Array.from(new Set(rows.map(r=>r.date).filter(Boolean))).sort();
+  const total = rows.reduce((s,r)=>s+(r.qty||0),0);
+  const files = (b.files||[]);
+  const edited = rows.filter(r=>r.editedAt);
+  const lastEdit = edited.length ? Math.max(...edited.map(r=>r.editedAt)) : 0;
+  const nw = (s) => '<span style="white-space:nowrap">'+escH(s)+'</span>';
+  const dots = (n) => ".".repeat(n);
+  const signBox = (role) => (
+    '<div class="rc-sg">'+
+      '<div>ลงชื่อ '+dots(52)+'</div>'+
+      '<div>('+dots(56)+')</div>'+
+      '<div>ตำแหน่ง '+dots(48)+'</div>'+
+      '<div class="rc-role">'+role+'</div>'+
+      '<div>วันที่ '+dots(14)+'/'+dots(14)+'/'+dots(14)+'</div>'+
+    '</div>');
+  const html =
+    '<style>'+
+      '.rc{width:760px;padding:30px 34px 26px;background:#fff;color:#1F1A24;font-family:var(--fb);font-size:14px;line-height:1.55}'+
+      '.rc *{box-sizing:border-box}'+
+      '.rc-top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding-bottom:12px;border-bottom:2px solid #5B2178}'+
+      '.rc-sys{font-weight:600;color:#5B2178;font-size:13px}.rc-org{color:#5F5868;font-size:12.5px}'+
+      '.rc-ref{text-align:right;font-size:12.5px;color:#5F5868;white-space:nowrap}.rc-ref b{display:block;font-family:var(--fm);font-size:15px;color:#1F1A24;letter-spacing:.02em}'+
+      '.rc h1{font-family:var(--fd);font-size:20px;font-weight:600;text-align:center;margin:18px 0 14px;color:#1F1A24}'+
+      '.rc-info{width:100%;border-collapse:collapse;margin-bottom:16px;font-size:13.5px}'+
+      '.rc-info td{padding:5px 0;vertical-align:top}.rc-info td.k{width:132px;color:#5F5868;white-space:nowrap}'+
+      '.rc-t{width:100%;border-collapse:collapse;font-size:13.5px}'+
+      '.rc-t th{background:#F3EDF7;color:#43165A;font-weight:600;text-align:left;padding:8px 10px;border:1px solid #D9CCE3}'+
+      '.rc-t td{padding:8px 10px;border:1px solid #E2DAE8;vertical-align:top}'+
+      '.rc-t .n{text-align:right;font-family:var(--fm);white-space:nowrap}.rc-t .c{text-align:center;font-family:var(--fm)}'+
+      '.rc-sum{display:flex;justify-content:flex-end;gap:22px;padding:9px 10px;border:1px solid #E2DAE8;border-top:0;background:#FBF9FC;font-weight:600}'+
+      '.rc-ed{font-size:12px;color:#8A5A00;margin-top:8px}'+
+      '.rc-cert{margin-top:26px;font-size:14px}'+
+      '.rc-sgs{display:flex;justify-content:space-between;gap:24px;margin-top:34px}'+
+      '.rc-sg{flex:1;text-align:center;line-height:2.1;font-size:13.5px}.rc-role{font-weight:600;color:#43165A}'+
+      '.rc-foot{margin-top:28px;padding-top:9px;border-top:1px solid #E7E2EC;font-size:11.5px;color:#857C8E}'+
+    '</style>'+
+    '<div class="rc">'+
+      '<div class="pdf-keep">'+
+        '<div class="rc-top"><div><div class="rc-sys">ระบบจัดการอุปกรณ์ความปลอดภัยส่วนบุคคล (PPE)</div>'+
+          '<div class="rc-org">'+escH(SITE.kicker)+'</div></div>'+
+          '<div class="rc-ref">เลขที่ชุดรับเข้า<b>'+escH(ref)+'</b></div></div>'+
+        '<h1>หลักฐานการรับอุปกรณ์ความปลอดภัยส่วนบุคคลเข้าคลัง</h1>'+
+        '<table class="rc-info"><tr><td class="k">หน่วยงาน</td><td><b>'+escH(office.name)+'</b></td></tr>'+
+          '<tr><td class="k">วันที่รับของ</td><td>'+(dates.length?dates.map(d=>nw(thDate(d))).join(", "):"-")+'</td></tr>'+
+          '<tr><td class="k">บันทึกเข้าระบบเมื่อ</td><td>'+(b.ts?nw(thDateTime(b.ts)+" น."):"-")+'</td></tr>'+
+          '<tr><td class="k">ผู้บันทึก</td><td>'+escH(receiptBy(b.by,office))+'</td></tr>'+
+          '<tr><td class="k">เอกสารแนบในระบบ</td><td>'+(files.length
+              ? files.map((f,i)=>(i+1)+". "+escH(f.name||("ไฟล์ "+(i+1)))).join("<br>")
+              : "ไม่มีไฟล์แนบ")+'</td></tr>'+
+          (b.note ? '<tr><td class="k">หมายเหตุ</td><td>'+escH(b.note)+'</td></tr>' : '')+
+        '</table>'+
+      '</div>'+
+      '<table class="rc-t"><thead><tr><th style="width:52px;text-align:center">ลำดับ</th><th>รายการ</th>'+
+        '<th style="width:190px">ประเภทย่อย / สี / ไซส์</th><th style="width:76px;text-align:right">จำนวน</th>'+
+        '<th style="width:70px">หน่วย</th></tr></thead><tbody>'+
+        rows.map((r,i)=>'<tr><td class="c">'+(i+1)+'</td><td>'+escH(r.itemName)+(r.editedAt?" *":"")+'</td>'+
+          '<td>'+escH([r.subType,r.size].filter(Boolean).join(" · ")||"-")+'</td>'+
+          '<td class="n">'+escH(r.qty)+'</td><td>'+escH(r.unit)+'</td></tr>').join("")+
+      '</tbody></table>'+
+      '<div class="rc-sum pdf-keep"><span>รวม '+rows.length+' รายการ</span><span>จำนวนรวม '+total+'</span></div>'+
+      (edited.length ? '<div class="rc-ed pdf-keep">* แก้ไขจำนวนหรือวันที่ในระบบภายหลังบันทึก (ล่าสุด '+escH(thDateTime(lastEdit))+' น.) — ตัวเลขในเอกสารนี้เป็นยอดล่าสุด</div>' : '')+
+      '<div class="pdf-keep">'+
+        '<div class="rc-cert">'+nw("ขอรับรองว่าได้รับอุปกรณ์ตามรายการข้างต้นครบถ้วน")+' '+
+          nw("และได้บันทึกเข้าคลังในระบบเรียบร้อยแล้ว")+'</div>'+
+        '<div class="rc-sgs">'+signBox("ผู้บันทึกข้อมูล (แอดมินหน่วยงาน)")+signBox("จป. ผู้ตรวจสอบและรับรอง")+'</div>'+
+      '</div>'+
+      '<div class="rc-foot pdf-keep">พิมพ์จากระบบเมื่อ '+escH(thDateTime(Date.now()))+' น.<br>'+
+        'ตรวจสอบได้ที่ '+escH(String(SITE.appUrl||"").replace(/^https?:\/\//,"").replace(/\/$/,""))+
+        ' เมนู ประวัติการเติมของเข้าคลัง ของ '+escH(office.name)+' · เลขที่ '+escH(ref)+'</div>'+
+    '</div>';
+  const host=document.createElement("div");
+  host.setAttribute("aria-hidden","true");
+  host.style.cssText="position:absolute;left:-12000px;top:0;width:760px;background:#fff;z-index:-1";
+  host.innerHTML=html;
+  document.body.appendChild(host);
+  try{
+    if(document.fonts && document.fonts.ready) await document.fonts.ready;
+    await exportPDF(host.querySelector(".rc"), "หลักฐานรับเข้าคลัง-"+office.name+"-"+(dates[0]||todayISO())+"-"+ref+".pdf", "p");
+  } finally { host.remove(); }
+}
+/* ปุ่มพิมพ์หลักฐาน — ใช้ทั้งหลังกดยืนยันเพิ่มรายการ และในประวัติการเติมของ */
+function ReceiptBtn({office,batch,cls,label}){
+  const [busy,setBusy]=useState(false);
+  const run=async()=>{
+    setBusy(true);
+    try{ await exportStockInReceipt(office,batch); }
+    catch(e){ alert("สร้างหลักฐานไม่สำเร็จ: "+e.message); }
+    setBusy(false);
+  };
+  return (<button className={cls||"btn ghost sm"} onClick={run} disabled={busy} data-k="rcpt-btn"
+    style={{whiteSpace:"nowrap"}}>
+    {busy?<span className="spin"></span>:<Ic n="print" s={14}/>} {label||"พิมพ์หลักฐาน"}</button>);
+}
+
 /* ═══════════════ 7. UI พื้นฐาน ═══════════════ */
 const PATHS = {
+  print:"M19 8H5c-1.66 0-3 1.34-3 3v6h4v4h12v-4h4v-6c0-1.66-1.34-3-3-3zm-3 11H8v-5h8v5zm3-7c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-1-9H6v4h12V3z",
   wrench:"M14.7 6.3a4 4 0 0 1-5.4 5.4L4 17v3h3l5.3-5.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.1-.4-.4-2.1 2.5-2.5z",
   google:"M12 11v2.6h4.3c-.2 1.1-1.4 3.2-4.3 3.2a4.8 4.8 0 0 1 0-9.6c1.5 0 2.5.6 3 1.2l2-2A7.5 7.5 0 1 0 12 19.5c4.3 0 7.2-3 7.2-7.3 0-.5 0-.8-.1-1.2H12z",
   lock:"M6 10V8a6 6 0 1 1 12 0v2h1v11H5V10h1zm2 0h8V8a4 4 0 1 0-8 0v2z",
@@ -2947,7 +3056,8 @@ function StockInHistory({office,stockIn}){
               <Ic n="note" s={12}/><span>{b.note}</span></div>}</td>
             <td className="num mono" style={{fontWeight:500,verticalAlign:"top",paddingTop:12}}>
               {b.rows.reduce((s,r)=>s+(r.qty||0),0)}</td>
-            <td style={{verticalAlign:"top",paddingTop:10}}><FileChips files={b.files}/></td>
+            <td style={{verticalAlign:"top",paddingTop:10}}><FileChips files={b.files}/>
+              {b.kind!=="adjust" && <div style={{marginTop:8}}><ReceiptBtn office={office} batch={b}/></div>}</td>
           </tr>))}
         </tbody></table>}
     </div>
@@ -2988,6 +3098,7 @@ function Page6StockIn({office,catalog,freq,user,stockIn,subs,subHide,isMaster}){
   const [attach,setAttach]=useState([]);
   const [note,setNote]=useState("");
   const [stage,setStage]=useState("");
+  const [done,setDone]=useState(null);       // ชุดที่เพิ่งบันทึก — ใช้พิมพ์หลักฐานการรับเข้า
 
 
 
@@ -3058,7 +3169,7 @@ function Page6StockIn({office,catalog,freq,user,stockIn,subs,subHide,isMaster}){
   };
 
   const addRow=()=>{
-    setErr("");
+    setErr(""); setDone(null);
     if(!item){ setErr("เลือกชื่อรายการก่อน"); return; }
     if(item.variant!=="none"){
       if(item.variant!=="color" && !row.subType.trim()){ setErr("เลือกหรือพิมพ์ประเภทย่อย"); return; }
@@ -3094,6 +3205,7 @@ function Page6StockIn({office,catalog,freq,user,stockIn,subs,subHide,isMaster}){
       }
       setStage("กำลังบันทึก…");
       const batch="B"+Date.now().toString(36);
+      const saved=[], savedTs=nowTs(), savedBy=(user&&user.email)||"", savedNote=note.trim().slice(0,500);
       const upd={}; const stockRef=R("offices/"+office.id+"/stock");
       // อ่านของเดิมแล้วบวกเพิ่ม
       const snap=await stockRef.once("value"); const cur=snap.val()||{};
@@ -3113,6 +3225,7 @@ function Page6StockIn({office,catalog,freq,user,stockIn,subs,subHide,isMaster}){
           ts:nowTs(), by:(user&&user.email)||"", batch, files:uploaded, note:note.trim().slice(0,500)
         };
         upd["offices/"+office.id+"/stockIn/"+lk]=rec;
+        saved.push({id:lk,...rec});
         const pub=buyOf(rec); if(pub) upd["offices/"+office.id+"/buyLog/"+lk]=pub;
         freqAdd[e.itemId]=(freqAdd[e.itemId]||0)+1;
         freqAdd["__units/"+safeKey(e.unit)]=(freqAdd["__units/"+safeKey(e.unit)]||0)+1;
@@ -3132,8 +3245,8 @@ function Page6StockIn({office,catalog,freq,user,stockIn,subs,subHide,isMaster}){
       await R("").update(upd);
       /* บันทึกแยก — ถ้าบันทึกรายการประเภทย่อยไม่ได้ ก็ไม่ทำให้การรับเข้าคลังล้ม */
       if(Object.keys(subUpd).length) R("").update(subUpd).catch(()=>{});
-      setMsg("เพิ่มเข้าคลังแล้ว "+pending.length+" รายการ"+(uploaded.length?" · แนบเอกสาร "+uploaded.length+" ไฟล์":""));
-      setPending([]); setAttach([]); setNote(""); setTimeout(()=>setMsg(""),4500);
+      setDone({ key:batch, ts:savedTs, date, by:savedBy, files:uploaded, note:savedNote, kind:"", rows:saved });
+      setPending([]); setAttach([]); setNote("");
     }catch(e){ setErr("บันทึกไม่สำเร็จ: "+e.message); }
     setStage(""); setBusy(false);
   };
@@ -3148,6 +3261,17 @@ function Page6StockIn({office,catalog,freq,user,stockIn,subs,subHide,isMaster}){
 
     {msg && <Msg kind="s">{msg}</Msg>}
     {err && <Msg kind="e">{err}</Msg>}
+    {done && <div className="msg s" style={{marginBottom:12,alignItems:"center",flexWrap:"wrap"}} data-k="rcpt-done">
+      <Ic n="check" s={18}/>
+      <div style={{flex:"1 1 260px",minWidth:0}}>
+        <b>เพิ่มเข้าคลังแล้ว {done.rows.length} รายการ{done.files.length?" · แนบเอกสาร "+done.files.length+" ไฟล์":""}</b>
+        <div style={{fontWeight:400,marginTop:3,color:"var(--ink-2)"}}>
+          <Phr p={["พิมพ์หลักฐานการรับเข้า ","ให้ จป. ลงนามรับรอง ","แล้วแนบกับเอกสารเบิกจ่ายเงิน · ",
+                   "พิมพ์ซ้ำได้ภายหลัง ","ที่ประวัติการเติมของด้านล่าง"]}/></div>
+      </div>
+      <ReceiptBtn office={office} batch={done} cls="btn ok sm" label="พิมพ์หลักฐานการรับเข้า"/>
+      <button className="iconbtn" title="ปิด" onClick={()=>setDone(null)}><Ic n="x" s={13}/></button>
+    </div>}
 
     <div className="card card-p" style={{marginBottom:16}}>
       <div style={{display:"grid",gridTemplateColumns:"150px 1fr",gap:14,alignItems:"start"}} className="rowform">
