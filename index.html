@@ -920,6 +920,38 @@ function lookupDiff(people, lookup){
 /* ── การเรียงลำดับตามตำแหน่ง (แพตเทิร์นเดียวกับ Safety Talk) ── */
 const PREFIX_RE = /^(นางสาว|น\.ส\.|นาง|นาย|ว่าที่ ?ร\.ต\.(ญ\.)?|ดร\.)\s*/;
 const stripPrefix = (n) => String(n||"").replace(PREFIX_RE,"").trim();
+
+/* ── ค้นหาให้ทนต่อการพิมพ์ที่ต่างกันแต่ละเครื่อง/แต่ละคน ──
+   แป้นพิมพ์บางรุ่นหรือบางคนพิมพ์ "ำ" เป็น ํ+า, "แ" เป็น เ+เ, วางวรรณยุกต์ก่อนสระ, เว้นวรรคเกิน/ไม่เว้น,
+   ใส่ขีดในรหัสหรือเบอร์โทร — ปรับให้อยู่รูปเดียวกันก่อนเทียบ แล้วเทียบแบบตัดช่องว่าง จุด ขีด ออก */
+function normTh(s){
+  return String(s==null?"":s).normalize("NFC")
+    .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g,"").replace(/[\u00A0\u3000]/g," ")
+    .replace(/\u0E4D([\u0E48-\u0E4B]?)\u0E32/g,"$1\u0E33")
+    .replace(/\u0E40\u0E40/g,"\u0E41")
+    .replace(/([\u0E48-\u0E4C])([\u0E31\u0E34-\u0E3A\u0E47])/g,"$2$1")
+    .replace(/([\u0E31-\u0E3A\u0E47-\u0E4E])\1+/g,"$1")
+    .toLowerCase();
+}
+const compactTh = (s) => normTh(s).replace(/[\s.\-_,()\/:]+/g,"");
+/* ตัวเทียบชื่อคนในหน้าเบิก — ดัชนีเก็บนามสกุลแบบเซ็นเซอร์ (เช่น "ใจ***")
+   คนที่พิมพ์ชื่อพร้อมนามสกุลเต็ม หรือพิมพ์คำนำหน้า/เว้นวรรคต่างจากทะเบียน ก็ยังค้นเจอ */
+function personMatcher(p){
+  const name=normTh(p.fullName||"").trim();
+  const bare=stripPrefix(name);
+  const parts=bare.split(/\s+/).filter(Boolean);
+  const last=parts.length>1?parts[parts.length-1]:"";
+  const cens=/\*+$/.test(last);
+  const first=compactTh(parts.slice(0,parts.length>1?-1:parts.length).join(""));
+  const sur=compactTh(last.replace(/\*+$/,""));
+  const hay=compactTh(p.empId||"")+"|"+compactTh(name)+"|"+compactTh(bare);
+  return (qc,qb)=>{
+    if(hay.indexOf(qc)>=0 || (qb && hay.indexOf(qb)>=0)) return true;
+    if(!cens || !qb) return false;
+    if(first && sur && qb.indexOf(first+sur)===0) return true;       /* ชื่อ + นามสกุลเต็ม */
+    return !!sur && sur.length>=2 && qb.indexOf(sur)===0 && qb.length>sur.length;   /* นามสกุลเต็มอย่างเดียว */
+  };
+}
 function getGroup(pos){
   const p=String(pos||"").trim();
   if(!p) return 4;
@@ -1569,12 +1601,15 @@ function Typeahead({value,onPick,options,placeholder,render,emptyText,emptyActio
   },[]);
   const need = minChars||0;
   const short = q.trim().length < need;               // ยังพิมพ์ไม่ครบจำนวนที่กำหนด
+  const prepared = useMemo(()=>(options||[]).map(o=>({ o, hay:o.match?"":compactTh(o.search||o.label) })),[options]);
   const list = useMemo(()=>{
-    const s=q.trim().toLowerCase();
+    const s=q.trim();
     if(need && s.length<need) return [];
-    const arr = !s ? options : options.filter(o=>String(o.search||o.label).toLowerCase().indexOf(s)>=0);
-    return arr.slice(0,60);
-  },[q,options,need]);
+    const qc=compactTh(s), qb=compactTh(stripPrefix(normTh(s)));
+    if(!qc) return (options||[]).slice(0,60);
+    return prepared.filter(x=> x.o.match ? x.o.match(qc,qb)
+      : (x.hay.indexOf(qc)>=0 || (!!qb && x.hay.indexOf(qb)>=0))).map(x=>x.o).slice(0,60);
+  },[q,prepared,options,need]);
   const pick=(o)=>{ setQ(o.label); setOpen(false); onPick(o); };
   return (<div className="ta" ref={box}>
     <div style={{position:"relative"}}>
@@ -4438,6 +4473,23 @@ function RepeatWarning({rep,office}){
   </div>);
 }
 
+/* คำแนะนำเมื่อหน้าเบิกโหลดรายชื่อไม่สำเร็จ — มักเกิดจากเปิดในแอป LINE/Facebook, เน็ตไม่เสถียร,
+   แท็บเก่าที่เปิดค้างไว้ หรือแอปบล็อกโฆษณาที่กันการยืนยันความปลอดภัยของ Google */
+function WithdrawLoadHelp({waiting}){
+  const inApp=/Line\/|FBAN|FBAV|FB_IAB|Instagram|MicroMessenger/i.test(navigator.userAgent||"");
+  const body=(<div className="msg e" style={{marginBottom:12,display:"block"}} data-k="w-loadhelp">
+    <b>{waiting?"เชื่อมต่อระบบนานผิดปกติ":"โหลดรายชื่อพนักงานไม่สำเร็จ"}</b>
+    <div style={{fontWeight:400,marginTop:4,lineHeight:1.6,color:"var(--ink-2)"}}>
+      <Phr p={["ตรวจสอบอินเทอร์เน็ต ","แล้วกดปุ่ม โหลดใหม่"]}/>
+      {inApp && <div style={{marginTop:4}}><Phr p={["ถ้าเปิดจากในแอป LINE ","ให้กดปุ่ม ⋮ หรือ ↗ ","แล้วเลือก เปิดในเบราว์เซอร์ ","(Chrome / Safari)"]}/></div>}
+      {!inApp && <div style={{marginTop:4}}><Phr p={["ถ้ายังไม่ได้ ","ลองปิดแท็บนี้ ","แล้วสแกน QR ใหม่ ","หรือปิดแอปบล็อกโฆษณาชั่วคราว"]}/></div>}
+    </div>
+    <button className="btn sm" style={{marginTop:9}} onClick={()=>location.reload()}>
+      <Ic n="flip" s={14}/> โหลดใหม่</button>
+  </div>);
+  return waiting ? <div className="center"><div style={{maxWidth:420,width:"100%",padding:"0 16px"}}>{body}</div></div> : body;
+}
+
 function Page9Withdraw({office}){
   const [ready,setReady]=useState(false);
   const [people,setPeople]=useState({});
@@ -4458,6 +4510,8 @@ function Page9Withdraw({office}){
   const [photoKB,setPhotoKB]=useState(0);
   const [stage,setStage]  =useState("");
   const [allPeople,setAllPeople]=useState(null);
+  const [loadErr,setLoadErr]=useState("");     /* โหลดรายชื่อไม่สำเร็จ — แสดงให้รู้ แทนการขึ้นว่า "ไม่พบ" */
+  const [slow,setSlow]=useState(false);        /* เชื่อมต่อนานผิดปกติ */
 
   /* หลังเบิกสำเร็จ → ดึงประวัติการเบิกเดิมของคนนี้ (ทุกหน่วยงาน) มาเตือนการเบิกซ้ำ */
   useEffect(()=>{
@@ -4492,6 +4546,27 @@ function Page9Withdraw({office}){
   const [regBusy,setRegBusy]=useState(false);   // รายชื่อหน่วยงานอื่น (ค้นหาข้ามหน่วยงานได้ทันที)
 
   useEffect(()=>{
+    if(ready){ setSlow(false); return; }
+    const tm=setTimeout(()=>setSlow(true),15000);
+    return ()=>clearTimeout(tm);
+  },[ready]);
+
+  /* แท็บที่เปิดค้างไว้นาน (เช่น สแกน QR ไว้เมื่อวาน แล้วกลับมาเปิดแท็บเดิม) อาจเป็นหน้าเว็บรุ่นเก่า
+     และสิทธิ์เชื่อมต่อหมดอายุ → กลับมาที่แท็บหลังห่างไปเกิน 30 นาที และยังไม่ได้กรอกอะไร ให้โหลดหน้าใหม่เอง */
+  const idleRef=useRef(true);
+  idleRef.current = !!done || (!who && !cart.length && !photo && !reg);
+  useEffect(()=>{
+    const t0=Date.now();
+    const chk=()=>{
+      if(document.visibilityState!=="visible") return;
+      if(Date.now()-t0>30*60*1000 && idleRef.current) location.reload();
+    };
+    document.addEventListener("visibilitychange",chk);
+    window.addEventListener("pageshow",chk);
+    return ()=>{ document.removeEventListener("visibilitychange",chk); window.removeEventListener("pageshow",chk); };
+  },[]);
+
+  useEffect(()=>{
     let offs=[];
     const start=async()=>{
       await ensureSignedIn();
@@ -4500,8 +4575,13 @@ function Page9Withdraw({office}){
       const c1=p.on("value",async x=>{
         const v=x.val();
         setPeople(v ? asPeople(v) : await legacyPeople(office.id));
+        setLoadErr(""); setReady(true);
+      },async(e)=>{
+        const lg=await legacyPeople(office.id);
+        setPeople(lg);
+        if(!Object.keys(lg).length) setLoadErr(String((e&&(e.code||e.message))||"load-failed"));
         setReady(true);
-      },async()=>{ setPeople(await legacyPeople(office.id)); setReady(true); });
+      });
       const c2=s.on("value",x=>setStock(x.val()||{}),()=>{});
       offs=[()=>p.off("value",c1),()=>s.off("value",c2)];
 
@@ -4522,6 +4602,7 @@ function Page9Withdraw({office}){
     const mk=(oid,id,p)=>({
       key:oid+"|"+id, label:p.fullName,
       search:(p.empId||"")+" "+(p.fullName||"")+" "+stripPrefix(p.fullName||""),
+      match:personMatcher(p),
       empId:p.empId, position:p.position, department:p.department,
       officeId:oid, officeName:OFC[oid], person:p
     });
@@ -4703,7 +4784,7 @@ function Page9Withdraw({office}){
     setStage(""); setBusy(false);
   };
 
-  if(!ready) return <Loading t="กำลังเชื่อมต่อคลัง…"/>;
+  if(!ready) return slow ? <WithdrawLoadHelp waiting/> : <Loading t="กำลังเชื่อมต่อคลัง…"/>;
 
   if(done){
     const totQty = done.items.reduce((a,i)=>a+(i.qty||0),0);
@@ -4831,6 +4912,7 @@ function Page9Withdraw({office}){
               <button className="btn neutral xs" onClick={()=>{setWho(null);setPickName("");setCart([]);}}>เปลี่ยน</button>
             </div>
           : <>
+            {loadErr && <WithdrawLoadHelp/>}
             <label className="lbl">พิมพ์รหัสประจำตัว หรือชื่อของท่าน</label>
             <Typeahead options={peopleOpts} value={pickName} autoFocus minChars={3}
               placeholder="เช่น 512345 หรือ เกียรติพงษ์"
@@ -5284,7 +5366,7 @@ function RcNote(){
   return (<div className="noprint" style={{textAlign:"center",fontSize:11,color:"var(--ink-4)",padding:"18px 16px 26px",lineHeight:1.6}}>
     <span style={{whiteSpace:"nowrap"}}>หน้านี้ใช้ reCAPTCHA ของ Google</span>{" "}
     <span style={{whiteSpace:"nowrap"}}>ป้องกันการใช้งานจากบอท</span>{" · "}
-    <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">นโยบายความเป็นส่วนตัว</a>{" · "}
+    <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer" style={{whiteSpace:"nowrap"}}>นโยบายความเป็นส่วนตัว</a>{" · "}
     <a href="https://policies.google.com/terms" target="_blank" rel="noopener noreferrer">ข้อกำหนด</a>
   </div>);
 }
