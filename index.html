@@ -927,6 +927,8 @@ const stripPrefix = (n) => String(n||"").replace(PREFIX_RE,"").trim();
 function normTh(s){
   return String(s==null?"":s).normalize("NFC")
     .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g,"").replace(/[\u00A0\u3000]/g," ")
+    .replace(/[\u0E50-\u0E59]/g,d=>String(d.charCodeAt(0)-0x0E50))
+    .replace(/[\uFF10-\uFF19]/g,d=>String(d.charCodeAt(0)-0xFF10))
     .replace(/\u0E4D([\u0E48-\u0E4B]?)\u0E32/g,"$1\u0E33")
     .replace(/\u0E40\u0E40/g,"\u0E41")
     .replace(/([\u0E48-\u0E4C])([\u0E31\u0E34-\u0E3A\u0E47])/g,"$2$1")
@@ -2588,10 +2590,13 @@ function Page4Roster({office,people,initOnly}){
   const base = "offices/"+office.id+"/people";
 
   const selfCount = useMemo(()=>Object.values(people||{}).filter(p=>p&&p.selfAdded).length,[people]);
+  const noIdCount = useMemo(()=>Object.values(people||{}).filter(p=>p&&!p.selfAdded&&!String(p.empId||"").trim()).length,[people]);
   const total = Object.keys(people||{}).length;
   useEffect(()=>{ if(only==="self" && selfCount===0 && total>0) setOnly("all"); },[only,selfCount,total]);
+  useEffect(()=>{ if(only==="noid" && noIdCount===0 && total>0) setOnly("all"); },[only,noIdCount,total]);
   const list = useMemo(()=>{
-    const arr=Object.entries(people||{}).map(([id,p])=>({id,...p})).filter(p=>only!=="self"||p.selfAdded);
+    const arr=Object.entries(people||{}).map(([id,p])=>({id,...p}))
+      .filter(p=>only==="self" ? p.selfAdded : only==="noid" ? (!p.selfAdded && !String(p.empId||"").trim()) : true);
     const s=q.trim().toLowerCase();
     const f=!s?arr:arr.filter(p=>
       (p.fullName||"").toLowerCase().indexOf(s)>=0 ||
@@ -2792,6 +2797,11 @@ function Page4Roster({office,people,initOnly}){
           style={only==="self"?{background:"#B42318",color:"#fff",borderColor:"#B42318"}
             : selfCount?{color:"#B42318",borderColor:"#F6AEA9",background:"#FEF3F2"}:{opacity:.5,cursor:"default"}}
           onClick={()=>selfCount&&setOnly("self")}>⚠ ไม่มีในรายชื่อ {selfCount}</button>
+        {noIdCount>0 && <button className={"chip clk"} aria-pressed={only==="noid"} data-k="noid-filter"
+          title="คนกลุ่มนี้พิมพ์รหัสตอนเบิกแล้วจะค้นไม่เจอ — กดแก้ไข แล้วใส่รหัสพนักงาน (คนงานใช้เบอร์โทร)"
+          style={only==="noid"?{background:"var(--gold-600)",color:"#fff",borderColor:"var(--gold-600)"}
+            :{color:"var(--gold-600)",borderColor:"var(--warn-line)",background:"var(--gold-100)"}}
+          onClick={()=>setOnly("noid")}>ยังไม่มีรหัส {noIdCount}</button>}
       </div>
     </div>
 
@@ -2830,6 +2840,9 @@ function Page4Roster({office,people,initOnly}){
     </div>
     <div className="hint" style={{marginTop:8}}>{only==="self"
       ? "แสดงเฉพาะคนที่ไม่มีในรายชื่อ "+list.length+" คน (จากทั้งหมด "+total+" คน)"
+      : only==="noid"
+      ? <Phr p={["แสดงเฉพาะคนที่ยังไม่มีรหัส "+list.length+" คน · ","คนกลุ่มนี้พิมพ์รหัสตอนเบิกแล้วจะค้นไม่เจอ · ",
+                 "กดแก้ไข แล้วใส่รหัสพนักงาน ","(คนงานใช้เบอร์โทร)"]}/>
       : "รวม "+list.length+" คน"}</div>
 
     {plan && <Modal wide title="ตรวจสอบก่อนนำเข้า" sub={"อ่านจากไฟล์ได้ "+plan.total+" รายชื่อ"}
@@ -4917,10 +4930,14 @@ function Page9Withdraw({office}){
             <Typeahead options={peopleOpts} value={pickName} autoFocus minChars={3}
               placeholder="เช่น 512345 หรือ เกียรติพงษ์"
               emptyText="ไม่พบรหัส/ชื่อนี้"
-              emptyAction={(q,close)=>(<button type="button" className="btn sm" onClick={()=>{
-                  close(); const num=/^\d+$/.test(q); setRegErr("");
-                  setReg({ empId:num?q:"", fullName:num?"":q, position:"", officeId:office.id });
-                }}><Ic n="plus" s={14}/> กรอกข้อมูลเอง</button>)}
+              emptyAction={(q,close)=>{ const num=/^\d+$/.test(compactTh(q));
+                return (<div>
+                  {num && <div className="hint" data-k="id-miss" style={{marginBottom:8,lineHeight:1.6}}>
+                    <Phr p={["ลองพิมพ์ชื่อแทน ","เพราะรหัสในทะเบียน ","อาจยังไม่ได้บันทึก ","แล้วแจ้งแอดมินหน่วยงาน ","ให้เพิ่มรหัส"]}/></div>}
+                  <button type="button" className="btn sm" onClick={()=>{
+                    close(); const n2=compactTh(q); setRegErr("");
+                    setReg({ empId:num?n2:"", fullName:num?"":q, position:"", officeId:office.id });
+                  }}><Ic n="plus" s={14}/> กรอกข้อมูลเอง</button></div>); }}
               onPick={o=>{ setWho({ id:o.key, ...o.person, homeOfficeId:o.officeId });
                            setPickName(o.label); setErr(""); setFocusAt("s2"); }}
               render={o=>(<div style={{display:"flex",gap:10,alignItems:"baseline"}}>
