@@ -1115,6 +1115,8 @@ async function exportPDF(node, filename, orientation){
   const k = canvas.height / cssH;                                   /* พิกเซลภาพ ต่อ พิกเซลหน้าเว็บ */
   const rel = (el) => { const r=el.getBoundingClientRect(); return { t:(r.top-box0.top)*k, b:(r.bottom-box0.top)*k }; };
   const breaks = Array.from(node.querySelectorAll("tbody tr, .pdf-keep")).map(el=>rel(el).b).sort((a,b)=>a-b);
+  /* .pdf-break = บังคับขึ้นหน้าใหม่ที่ขอบบนขององค์ประกอบ (เช่น หน้าแนบท้าย) */
+  const forced = Array.from(node.querySelectorAll(".pdf-break")).map(el=>rel(el).t).filter(t=>t>1).sort((a,b)=>a-b);
   const heads = Array.from(node.querySelectorAll("table")).map(t=>{
     const th=t.querySelector("thead"); if(!th) return null;
     const h=rel(th), tb=rel(t); return { ht:h.t, hb:h.b, tb:tb.b };
@@ -1132,7 +1134,9 @@ async function exportPDF(node, filename, orientation){
     const head = pages.length ? heads.find(h=> start >= h.hb - 1 && start < h.tb - 1) : null;
     const cap = pageCap - (head ? (head.hb - head.ht) : 0);
     let end = start + cap;
-    if(end >= canvas.height) end = canvas.height;
+    const fb = forced.find(f=> f > start + 1 && f <= end + 0.5);
+    if(fb!==undefined) end = fb;
+    else if(end >= canvas.height) end = canvas.height;
     else {
       const ok = breaks.filter(b=> b > start + cap*0.3 && b <= end + 0.5);
       if(ok.length) end = ok[ok.length-1];
@@ -1174,8 +1178,56 @@ function receiptBy(by, office){
   if(!by) return "-";
   return /\.local$/i.test(by) ? "บัญชีแอดมิน "+office.name : by;
 }
+/* หน้า 2 ของหลักฐาน: ประวัติการเบิกอุปกรณ์รายการเดียวกับที่รับเข้า (รายการ + ประเภทย่อย + ไซส์ ตรงกัน)
+   เฉพาะที่เบิกจากหน่วยงานนี้ เรียงจากล่าสุด แล้วตัดให้พอดี 1 หน้า A4
+   — ให้ผู้ตรวจจ่ายเงินเห็นว่าอุปกรณ์ชนิดนี้ถูกใครเบิกไปใช้บ้าง */
+/* ความสูงที่ใส่ได้ 1 หน้า A4 เทียบเป็น px ของเอกสาร — ใช้ระยะขอบเดียวกับ exportPDF (ขอบ 10 มม. + เลขหน้า 6 มม.)
+   หน้ากว้าง 190 มม. = ความกว้างจริงของเอกสาร · สูงได้ 271 มม. */
+const rcPagePx = (el) => el.getBoundingClientRect().width * (297 - 10*2 - 6) / (210 - 10*2);
+const RC_HIST_MAX = 60;    /* แถวที่สร้างไว้ก่อนตัด (มากกว่าที่ 1 หน้าใส่ได้เสมอ) */
+async function receiptHistory(office, rows){
+  /* จับคู่ด้วย รหัสรายการ + ประเภทย่อย + ไซส์ (และรหัส sku) — ข้อมูลรุ่นเก่าที่รูปแบบ sku ต่างกันก็ยังจับคู่ได้ */
+  const keyOf = (o) => [o.itemId||"", String(o.subType||"").trim(), String(o.size||"").trim()].join("|");
+  const wantKey = new Set(rows.map(keyOf)), wantSku = new Set(rows.map(r=>r.sku).filter(Boolean));
+  const s = await R("withdrawals").orderByChild("officeId").equalTo(office.id).once("value");
+  const out = [];
+  Object.values(s.val()||{}).forEach(w=>{
+    if(!w) return;
+    asArr(w.items).forEach(it=>{
+      if(it && ((it.itemId && wantKey.has(keyOf(it))) || wantSku.has(it.sku))) out.push({ ts:w.ts||0, date:w.date||(w.ts?isoOfTs(w.ts):""),
+        empId:w.empId||"", name:w.name||"", unlisted:w.unlisted===true, it });
+    });
+  });
+  return out.sort((a,b)=>b.ts-a.ts);
+}
+/* ตัดแถวท้ายตารางหน้า 2 ออกจนพอดี 1 หน้า แล้วเขียนสรุปตามแถวที่เหลือ */
+function fitReceiptHistory(rc){
+  const p2 = rc.querySelector(".rc-p2"); if(!p2) return;
+  const trs = Array.from(p2.querySelectorAll("tbody tr[data-r]"));
+  const sum = p2.querySelector(".rc-p2sum"), leg = p2.querySelector(".rc-leg");
+  const all = Number(p2.getAttribute("data-n")||0), allQ = p2.getAttribute("data-q")||"0";
+  const fill = () => {
+    if(!trs.length){ if(sum) sum.style.display="none"; if(leg) leg.style.display="none"; return; }
+    const d1 = trs[trs.length-1].getAttribute("data-d"), d2 = trs[0].getAttribute("data-d");
+    const nw = (t) => '<span style="white-space:nowrap">'+escH(t)+'</span>';
+    sum.innerHTML = nw("แสดง "+trs.length+" รายการล่าสุด")+" "+
+      nw("(วันที่ "+(d1===d2 ? d1 : d1+" – "+d2)+")")+" "+
+      nw("จากประวัติการเบิกรายการเหล่านี้ทั้งหมด "+all+" รายการ")+" "+nw("จำนวนรวม "+allQ);
+    if(leg) leg.style.display = trs.some(t=>t.getAttribute("data-u")==="1") ? "" : "none";
+  };
+  fill();
+  const cap = rcPagePx(rc) - 4;
+  const over = () => rc.getBoundingClientRect().bottom - p2.getBoundingClientRect().top > cap;
+  while(trs.length && over()){ trs.pop().remove(); fill(); }
+}
 async function exportStockInReceipt(office, b){
   const rows = (b.rows||[]).slice();
+  let hist = null;
+  try{ hist = await receiptHistory(office, rows); }
+  catch(e){
+    if(!confirm("โหลดประวัติการเบิกไม่สำเร็จ ("+((e&&e.message)||e)+")\n\n"+
+                "กด OK เพื่อพิมพ์เฉพาะหน้าหลักฐานการรับเข้า หรือกด Cancel แล้วลองใหม่อีกครั้ง")) return;
+  }
   const ref = receiptRef(b);
   const dates = Array.from(new Set(rows.map(r=>r.date).filter(Boolean))).sort();
   const total = rows.reduce((s,r)=>s+(r.qty||0),0);
@@ -1192,6 +1244,36 @@ async function exportStockInReceipt(office, b){
       '<div class="rc-role">'+role+'</div>'+
       '<div>วันที่ '+dots(14)+'/'+dots(14)+'/'+dots(14)+'</div>'+
     '</div>');
+  const topBar =
+    '<div class="rc-top"><div><div class="rc-sys">ระบบจัดการอุปกรณ์ความปลอดภัยส่วนบุคคล (PPE)</div>'+
+      '<div class="rc-org">'+escH(SITE.kicker)+'</div></div>'+
+      '<div class="rc-ref">เลขที่ชุดรับเข้า<b>'+escH(ref)+'</b></div></div>';
+  const histHtml = hist===null ? "" : (()=>{
+    const list = hist.slice(0, RC_HIST_MAX);
+    const allQ = hist.reduce((s,h)=>s+(Number(h.it.qty)||0),0);
+    return '<div class="rc-p2 pdf-break" data-n="'+hist.length+'" data-q="'+allQ+'">'+
+      topBar+
+      '<h1>ประวัติการเบิกอุปกรณ์รายการเดียวกันย้อนหลัง</h1>'+
+      '<div class="rc-lead">'+nw("แนบท้ายหลักฐานการรับเข้าคลัง เลขที่ "+ref)+' '+nw("ของ "+office.name)+'<br>'+
+        nw("แสดงการเบิกอุปกรณ์ที่เป็นรายการ ประเภทย่อย และไซส์เดียวกับที่รับเข้า")+' '+nw("เรียงจากล่าสุด")+'</div>'+
+      (list.length
+        ? '<table class="rc-t rc-h"><thead><tr><th style="width:46px;text-align:center">ลำดับ</th>'+
+            '<th style="width:94px">วันที่เบิก</th><th style="width:172px">ผู้เบิก</th>'+
+            '<th style="width:98px">รหัสพนักงาน</th><th>รายการ</th>'+
+            '<th style="width:74px;text-align:right">จำนวน</th></tr></thead><tbody>'+
+            list.map((h,i)=>'<tr data-r="'+i+'" data-d="'+escH(thDate(h.date))+'" data-u="'+(h.unlisted?1:0)+'">'+
+              '<td class="c">'+(i+1)+'</td><td class="m">'+escH(thDate(h.date))+'</td>'+
+              '<td>'+escH(h.name||"-")+(h.unlisted?" †":"")+'</td><td class="m">'+escH(h.empId||"-")+'</td>'+
+              '<td>'+escH(fullLabel(h.it)).replace(/\([^()]{1,40}\)/g, m=>'<span style="white-space:nowrap">'+m+'</span>')+'</td><td class="n">'+escH(h.it.qty)+' '+escH(h.it.unit||"")+'</td></tr>').join("")+
+          '</tbody></table>'+
+          '<div class="rc-p2sum pdf-keep"></div>'+
+          '<div class="rc-leg pdf-keep">† ผู้เบิกกรอกชื่อเอง (ยังไม่มีในทะเบียนรายชื่อของหน่วยงาน)</div>'
+        : '<div class="rc-none pdf-keep">ยังไม่มีประวัติการเบิกอุปกรณ์รายการเหล่านี้ในระบบ</div>')+
+      '<div class="rc-foot pdf-keep">ข้อมูลการเบิกจากระบบ ณ วันที่พิมพ์ '+escH(thDateTime(Date.now()))+' น.<br>'+
+        'ดูประวัติทั้งหมดได้ที่ '+escH(String(SITE.appUrl||"").replace(/^https?:\/\//,"").replace(/\/$/,""))+
+        ' เมนู Dashboard ประวัติการเบิกจ่าย</div>'+
+    '</div>';
+  })();
   const html =
     '<style>'+
       '.rc{width:760px;padding:30px 34px 26px;background:#fff;color:#1F1A24;font-family:var(--fb);font-size:14px;line-height:1.55}'+
@@ -1212,12 +1294,17 @@ async function exportStockInReceipt(office, b){
       '.rc-sgs{display:flex;justify-content:flex-end;margin-top:34px}'+
       '.rc-sg{flex:0 0 50%;text-align:center;line-height:2.1;font-size:13.5px}.rc-role{font-weight:600;color:#43165A}'+
       '.rc-foot{margin-top:28px;padding-top:9px;border-top:1px solid #E7E2EC;font-size:11.5px;color:#857C8E}'+
+      '.rc-p2{padding-top:30px}.rc-p2 .rc-foot{margin-top:18px}'+
+      '.rc-lead{text-align:center;font-size:13px;color:#5F5868;margin:-6px 0 14px;line-height:1.6}'+
+      '.rc-h{font-size:12.5px}.rc-h th{padding:6px 8px}.rc-h td{padding:5px 8px}'+
+      '.rc-h .m{font-family:var(--fm);white-space:nowrap}'+
+      '.rc-p2sum{padding:8px 10px;border:1px solid #E2DAE8;border-top:0;background:#FBF9FC;font-size:12.5px;font-weight:600}'+
+      '.rc-leg{font-size:12px;color:#5F5868;margin-top:6px}'+
+      '.rc-none{padding:22px;border:1px dashed #D9CCE3;border-radius:6px;text-align:center;color:#5F5868}'+
     '</style>'+
     '<div class="rc">'+
       '<div class="pdf-keep">'+
-        '<div class="rc-top"><div><div class="rc-sys">ระบบจัดการอุปกรณ์ความปลอดภัยส่วนบุคคล (PPE)</div>'+
-          '<div class="rc-org">'+escH(SITE.kicker)+'</div></div>'+
-          '<div class="rc-ref">เลขที่ชุดรับเข้า<b>'+escH(ref)+'</b></div></div>'+
+        topBar+
         '<h1>หลักฐานการรับอุปกรณ์ความปลอดภัยส่วนบุคคลเข้าคลัง</h1>'+
         '<table class="rc-info"><tr><td class="k">หน่วยงาน</td><td><b>'+escH(office.name)+'</b></td></tr>'+
           '<tr><td class="k">วันที่รับของ</td><td>'+(dates.length?dates.map(d=>nw(thDate(d))).join(", "):"-")+'</td></tr>'+
@@ -1246,6 +1333,7 @@ async function exportStockInReceipt(office, b){
       '<div class="rc-foot pdf-keep">พิมพ์จากระบบเมื่อ '+escH(thDateTime(Date.now()))+' น.<br>'+
         'ตรวจสอบได้ที่ '+escH(String(SITE.appUrl||"").replace(/^https?:\/\//,"").replace(/\/$/,""))+
         ' เมนู ประวัติการเติมของเข้าคลัง ของ '+escH(office.name)+' · เลขที่ '+escH(ref)+'</div>'+
+      histHtml+
     '</div>';
   const host=document.createElement("div");
   host.setAttribute("aria-hidden","true");
@@ -1254,6 +1342,7 @@ async function exportStockInReceipt(office, b){
   document.body.appendChild(host);
   try{
     if(document.fonts && document.fonts.ready) await document.fonts.ready;
+    fitReceiptHistory(host.querySelector(".rc"));
     await exportPDF(host.querySelector(".rc"), "หลักฐานรับเข้าคลัง-"+office.name+"-"+(dates[0]||todayISO())+"-"+ref+".pdf", "p");
   } finally { host.remove(); }
 }
